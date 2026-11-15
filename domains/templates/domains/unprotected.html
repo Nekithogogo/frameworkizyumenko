@@ -12,22 +12,11 @@
         (неотозванного и не истекшего) сертификата.
     </p>
     <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-4">
-        <div>
-            <label for="date" class="form-label">Дата проверки</label>
-            <input
-                type="date"
-                id="date"
-                name="date"
-                value="{{ check_date }}"
-                class="form-control"
-                required
-            >
-        </div>
+        <div>{{ form.date.label_tag }}{{ form.date }}</div>
         <button type="submit" class="btn btn-primary">Найти</button>
     </form>
-
-    {% if error %}
-        <p class="text-danger">{{ error }}</p>
+    {% if form.errors %}
+        <div class="text-danger">{{ form.date.errors }}</div>
     {% elif check_date %}
         <h2 class="h5">
             На {{ check_date|ru_date }} не защищено доменов: {{ domains|length }}
@@ -35,7 +24,7 @@
         <div class="list-group">
             {% for domain in domains %}
                 <a
-                    href="{% url 'domains:detail' domain.id %}"
+                    href="{{ domain.get_absolute_url }}"
                     class="list-group-item list-group-item-action"
                 >
                     <span class="domain-name">{{ domain.name }}</span>

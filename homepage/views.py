@@ -1,18 +1,29 @@
-from datetime import date
+from datetime import date, timedelta
 
 from django.shortcuts import render
 
-from db.queries import fetch_all, fetch_one
+from certificates.models import Certificate
+from domains.models import Domain, Organization
 
 
 def index(request):
-    today = date.today().isoformat()
+    certificates = Certificate.objects.all()
+    today = date.today()
     context = {
-        "summary": fetch_one("summary"),
-        "status_counts": fetch_all("status_counts", {"today": today}),
-        "expiring": fetch_all(
-            "expiring_certificates", {"today": today, "days": 30}
-        ),
+        "summary": {
+            "organizations_count": Organization.objects.count(),
+            "domains_count": Domain.objects.count(),
+            "certificates_count": certificates.count(),
+        },
+        "status_counts": [
+            {"status": "valid", "certificates_count": certificates.active(today).exclude(
+                valid_to__lte=today + timedelta(days=30)
+            ).count()},
+            {"status": "expiring", "certificates_count": certificates.expiring(30, today).count()},
+            {"status": "expired", "certificates_count": certificates.expired(today).count()},
+            {"status": "revoked", "certificates_count": certificates.revoked().count()},
+        ],
+        "expiring": certificates.expiring(30, today).with_related(),
     }
     return render(request, "homepage/index.html", context)
 

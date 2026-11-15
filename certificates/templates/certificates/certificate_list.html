@@ -8,19 +8,21 @@
 {% block content %}
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h1 class="mb-0">Сертификаты</h1>
-        <a href="{% url 'certificates:expiring' %}" class="btn btn-outline-warning">
-            Требуют продления
-        </a>
+        <div class="d-flex gap-2">
+            <a href="{% url 'certificates:create' %}" class="btn btn-primary">Выпустить</a>
+            <a href="{% url 'certificates:expiring' %}" class="btn btn-outline-warning">Требуют продления</a>
+        </div>
     </div>
-    <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
-        <p class="mb-0">Всего сертификатов: {{ certificates|length }}</p>
-        <input
-            type="search"
-            id="certificate-filter"
-            class="form-control w-auto"
-            placeholder="Фильтр: домен, организация, статус"
-        >
-    </div>
+    <form method="get" class="card card-body mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4">{{ form.query.label_tag }}{{ form.query }}</div>
+            <div class="col-md-2">{{ form.cert_type.label_tag }}{{ form.cert_type }}</div>
+            <div class="col-md-2">{{ form.status.label_tag }}{{ form.status }}</div>
+            <div class="col-md-3">{{ form.sort.label_tag }}{{ form.sort }}</div>
+            <div class="col-md-1 d-grid"><button class="btn btn-primary">Найти</button></div>
+        </div>
+    </form>
+    <p>Найдено сертификатов: {{ page_obj.paginator.count }}</p>
     <div class="table-responsive">
         <table class="table table-hover align-middle bg-white">
             <thead>
@@ -38,13 +40,13 @@
                     <tr data-filter-row>
                         <td>
                             <a
-                                href="{% url 'certificates:detail' certificate.id %}"
+                                href="{{ certificate.get_absolute_url }}"
                                 class="serial-number"
                             >{{ certificate.serial_number|upper }}</a>
                         </td>
                         <td>{{ certificate.cert_type }}</td>
                         <td>
-                            <a href="{% url 'domains:detail' certificate.domain_id %}">
+                            <a href="{{ certificate.domain.get_absolute_url }}">
                                 {{ certificate.domain_name }}
                             </a>
                         </td>
@@ -65,4 +67,5 @@
             </tbody>
         </table>
     </div>
+    {% include "includes/pagination.html" %}
 {% endblock %}

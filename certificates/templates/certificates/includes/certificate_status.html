@@ -1,4 +1,4 @@
-{% if status == "active" %}
+{% if status == "active" or status == "valid" %}
     <span class="badge bg-success certificate-status">Действует</span>
 {% elif status == "expiring" %}
     <span class="badge bg-warning text-dark certificate-status certificate-status-expiring">

@@ -26,7 +26,7 @@
         </p>
         {% if not is_detail_page %}
             <a
-                href="{% url 'domains:detail' domain.id %}"
+                href="{{ domain.get_absolute_url }}"
                 class="btn btn-primary btn-sm"
             >
                 Подробнее

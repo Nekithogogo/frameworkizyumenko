@@ -11,10 +11,21 @@
             Найти незащищенные домены
         </a>
     </div>
-    <p>Всего доменов: {{ domains|length }}</p>
+    <form method="get" class="card card-body mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4">{{ form.query.label_tag }}{{ form.query }}</div>
+            <div class="col-md-3">{{ form.organization.label_tag }}{{ form.organization }}</div>
+            <div class="col-md-2">{{ form.protection.label_tag }}{{ form.protection }}</div>
+            <div class="col-md-2">{{ form.sort.label_tag }}{{ form.sort }}</div>
+            <div class="col-md-1 d-grid"><button class="btn btn-primary">Найти</button></div>
+        </div>
+        {% if form.errors %}<div class="text-danger mt-2">Исправьте параметры фильтра.</div>{% endif %}
+    </form>
+    <p>Найдено доменов: {{ page_obj.paginator.count }}</p>
     {% for domain in domains %}
         {% include "domains/includes/domain_card.html" %}
     {% empty %}
         <p>Домены не найдены.</p>
     {% endfor %}
+    {% include "includes/pagination.html" %}
 {% endblock %}

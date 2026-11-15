@@ -23,7 +23,7 @@
                     </p>
                     <p class="card-text">
                         <strong>Домен:</strong>
-                        <a href="{% url 'domains:detail' certificate.domain_id %}"
+                        <a href="{{ certificate.domain.get_absolute_url }}"
                         >{{ certificate.domain_name }}</a>
                     </p>
                     <p class="card-text">
@@ -53,6 +53,17 @@
                     </div>
                 {% endif %}
             </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <a href="{% url 'certificates:edit' certificate.id %}" class="btn btn-primary">
+                Редактировать
+            </a>
+            {% if not certificate.is_revoked %}
+                <form method="post" action="{% url 'certificates:revoke' certificate.id %}">
+                    {% csrf_token %}
+                    <button class="btn btn-danger" type="submit">Отозвать сертификат</button>
+                </form>
+            {% endif %}
         </div>
     {% else %}
         <h1 class="text-danger">Сертификат не найден</h1>

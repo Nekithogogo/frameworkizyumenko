@@ -7,7 +7,7 @@
     <a
         class="nav-link {% if section == 'domains' %}active{% endif %}"
         href="{% url 'domains:list' %}"
-    >Домены</a>
+    >Домены{% if navigation_domains_count %} ({{ navigation_domains_count }}){% endif %}</a>
     <a
         class="nav-link {% if section == 'certificates' and page != 'statistics' %}active{% endif %}"
         href="{% url 'certificates:list' %}"

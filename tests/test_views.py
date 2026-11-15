@@ -10,9 +10,6 @@ django.setup()
 from django.test import Client, override_settings  # noqa: E402
 
 
-pytestmark = pytest.mark.usefixtures("sqlite_db")
-
-
 @pytest.fixture
 def client() -> Client:
     return Client(HTTP_HOST="localhost")
@@ -101,13 +98,16 @@ def test_statistics_page_shows_aggregates(client):
     assert "7812345678" in content
 
 
-def test_pages_show_data_from_sqlite(client, sqlite_db):
-    import sqlite3
+def test_pages_show_data_from_orm(client):
+    from domains.models import Domain
 
-    conn = sqlite3.connect(sqlite_db)
-    conn.execute("UPDATE domains SET name = ? WHERE id = ?",
-                 ("renamed.example.ru", 1))
-    conn.commit()
-    conn.close()
-    content = client.get("/domains/").content.decode()
-    assert "renamed.example.ru" in content
+    domain = Domain.objects.get(pk=1)
+    old_name = domain.name
+    try:
+        domain.name = "renamed.example.ru"
+        domain.save(update_fields=("name",))
+        content = client.get("/domains/").content.decode()
+        assert "renamed.example.ru" in content
+    finally:
+        domain.name = old_name
+        domain.save(update_fields=("name",))
