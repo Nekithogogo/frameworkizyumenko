@@ -1,6 +1,7 @@
 """Модель SSL-сертификата и запросы к ней."""
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Avg, Count, F, Max, Min, Q
@@ -13,7 +14,7 @@ class CertificateQuerySet(models.QuerySet):
     """Запросы предметной области для повторного использования."""
 
     def with_related(self):
-        return self.select_related("domain", "organization")
+        return self.select_related("domain", "organization", "owner")
 
     def active(self, on_date=None):
         on_date = on_date or date.today()
@@ -35,6 +36,18 @@ class CertificateQuerySet(models.QuerySet):
         return self.active(on_date).filter(
             valid_to__lte=on_date + timedelta(days=days)
         )
+
+    def available_to(self, user, permission="view_certificate"):
+        """Сертификаты, доступные пользователю для указанного действия.
+
+        Пользователь с разрешением (менеджер, суперпользователь) получает все
+        записи, остальные — только сертификаты, владельцем которых являются.
+        """
+        if not user.is_authenticated:
+            return self.none()
+        if user.has_perm(f"certificates.{permission}"):
+            return self
+        return self.filter(owner=user)
 
     def search(self, query):
         if not query:
@@ -85,6 +98,16 @@ class Certificate(models.Model):
     valid_to = models.DateField("Действует до")
     is_revoked = models.BooleanField("Отозван", default=False)
     created_at = models.DateTimeField("Создан", auto_now_add=True)
+    # Сотрудник, выпустивший сертификат. Назначается на сервере из
+    # request.user; у записей, перенесённых из JSON, владельца нет.
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="certificates",
+        verbose_name="Ответственный",
+        null=True,
+        blank=True,
+    )
 
     objects = CertificateQuerySet.as_manager()
 
@@ -92,6 +115,9 @@ class Certificate(models.Model):
         ordering = ("valid_to", "serial_number")
         verbose_name = "сертификат"
         verbose_name_plural = "сертификаты"
+        permissions = [
+            ("revoke_any_certificate", "Может отзывать любые сертификаты"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=Q(valid_to__gt=F("valid_from")),

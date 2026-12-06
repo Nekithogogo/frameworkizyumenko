@@ -40,11 +40,14 @@ class DomainQuerySet(models.QuerySet):
 
     def unprotected(self, on_date=None):
         on_date = on_date or date.today()
-        return self.exclude(
+        # Условия внутри одного filter() относятся к одному сертификату;
+        # exclude() с теми же условиями проверял бы их по разным записям.
+        protected = Domain.objects.filter(
             certificates__is_revoked=False,
             certificates__valid_from__lte=on_date,
             certificates__valid_to__gte=on_date,
-        ).select_related("organization").distinct()
+        ).values("pk")
+        return self.exclude(pk__in=protected).select_related("organization")
 
     def search(self, query):
         if not query:

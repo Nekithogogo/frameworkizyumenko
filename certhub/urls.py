@@ -9,6 +9,7 @@ urlpatterns = [
     path("", include("homepage.urls")),
     path("domains/", include("domains.urls")),
     path("certificates/", include("certificates.urls")),
+    path("users/", include("users.urls")),
 ]
 
 if settings.DEBUG:

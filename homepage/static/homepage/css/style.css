@@ -120,3 +120,31 @@ main {
     font-weight: 700;
     line-height: 1;
 }
+
+/* Блок авторизации в шапке. */
+.ch-user {
+    color: #fff;
+}
+
+.ch-user .nav-link,
+.ch-user .btn-link {
+    color: #a3c9bb;
+    text-decoration: none;
+}
+
+.ch-user .nav-link:hover,
+.ch-user .btn-link:hover {
+    color: #fff;
+}
+
+/* Поля стандартных форм аутентификации Django не имеют Bootstrap-классов. */
+.auth-form input[type="text"],
+.auth-form input[type="email"],
+.auth-form input[type="password"] {
+    display: block;
+    width: 100%;
+    padding: 0.375rem 0.75rem;
+    font-size: 1rem;
+    border: 1px solid #dee2e6;
+    border-radius: 0.375rem;
+}

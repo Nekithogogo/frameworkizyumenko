@@ -13,8 +13,7 @@
     <h2 class="h4">Сертификаты домена ({{ certificates|length }})</h2>
     <div class="list-group">
         {% for certificate in certificates %}
-            <a
-                href="{{ certificate.get_absolute_url }}"
+            <{% if certificate|available_for:user %}a href="{{ certificate.get_absolute_url }}"{% else %}div{% endif %}
                 class="list-group-item list-group-item-action
                        d-flex justify-content-between align-items-center"
             >
@@ -25,7 +24,7 @@
                     {{ certificate.valid_to|ru_date }}
                 </span>
                 {% include "certificates/includes/certificate_status.html" with status=certificate.status %}
-            </a>
+            </{% if certificate|available_for:user %}a{% else %}div{% endif %}>
         {% empty %}
             <p class="list-group-item mb-0">Сертификаты не выпускались.</p>
         {% endfor %}

@@ -26,8 +26,7 @@
     <h2 class="h5">Найдено сертификатов: {{ certificates|length }}</h2>
     <div class="list-group">
         {% for certificate in certificates %}
-            <a
-                href="{% url 'certificates:detail' certificate.id %}"
+            <{% if certificate|available_for:user %}a href="{% url 'certificates:detail' certificate.id %}"{% else %}div{% endif %}
                 class="list-group-item list-group-item-action
                        d-flex flex-wrap justify-content-between align-items-center"
             >
@@ -42,7 +41,7 @@
                     до {{ certificate.valid_to|ru_date }},
                     осталось дней: <strong>{{ certificate.days_left }}</strong>
                 </span>
-            </a>
+            </{% if certificate|available_for:user %}a{% else %}div{% endif %}>
         {% empty %}
             <p class="list-group-item mb-0">
                 В ближайшие {{ days }} дн. ни один сертификат не истекает.

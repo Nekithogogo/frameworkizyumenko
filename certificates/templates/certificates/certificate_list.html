@@ -32,6 +32,7 @@
                     <th>Домен</th>
                     <th>Организация</th>
                     <th>Срок действия</th>
+                    <th>Ответственный</th>
                     <th>Статус</th>
                 </tr>
             </thead>
@@ -55,13 +56,14 @@
                             {{ certificate.valid_from|ru_date }} –
                             {{ certificate.valid_to|ru_date }}
                         </td>
+                        <td>{{ certificate.owner|default:"—" }}</td>
                         <td>
                             {% include "certificates/includes/certificate_status.html" with status=certificate.status %}
                         </td>
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="6">Сертификаты не найдены.</td>
+                        <td colspan="7">Сертификаты не найдены.</td>
                     </tr>
                 {% endfor %}
             </tbody>

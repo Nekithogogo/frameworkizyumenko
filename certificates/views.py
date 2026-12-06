@@ -1,6 +1,8 @@
 from datetime import date, timedelta
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db.models import Count, Max, Min, Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -37,8 +39,8 @@ def get_int_param(request, name, default, min_value, max_value):
     return min(max(value, min_value), max_value)
 
 
-class CertificateListView(DataMixin, ListView):
-    """Список сертификатов с поиском, фильтрацией, сортировкой и пагинацией."""
+class CertificateListView(LoginRequiredMixin, DataMixin, ListView):
+    """Список доступных пользователю сертификатов с фильтрами и пагинацией."""
 
     model = Certificate
     template_name = "certificates/certificate_list.html"
@@ -52,7 +54,9 @@ class CertificateListView(DataMixin, ListView):
         # Форма проверяется один раз, результат используется и в контексте.
         self.filter_form = CertificateFilterForm(self.request.GET or None)
         self.filter_valid = self.filter_form.is_bound and self.filter_form.is_valid()
-        queryset = Certificate.objects.with_related()
+        # Ограничение по владельцу применяется к исходному набору записей,
+        # поэтому никакие параметры фильтра не расширят его чужими сертификатами.
+        queryset = Certificate.objects.available_to(self.request.user).with_related()
         if not self.filter_valid:
             return queryset
         data = self.filter_form.cleaned_data
@@ -77,8 +81,8 @@ class CertificateListView(DataMixin, ListView):
         )
 
 
-class CertificateDetailView(DataMixin, DetailView):
-    """Карточка сертификата со связанными доменом и организацией."""
+class CertificateDetailView(LoginRequiredMixin, DataMixin, DetailView):
+    """Карточка сертификата; чужой сертификат не найдётся и вернёт 404."""
 
     model = Certificate
     template_name = "certificates/certificate_detail.html"
@@ -86,7 +90,7 @@ class CertificateDetailView(DataMixin, DetailView):
     pk_url_kwarg = "certificate_id"
 
     def get_queryset(self):
-        return Certificate.objects.with_related()
+        return Certificate.objects.available_to(self.request.user).with_related()
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -160,7 +164,7 @@ def statistics(request):
     return render(request, "certificates/statistics.html", context)
 
 
-class CertificateCreateView(DataMixin, SuccessMessageMixin, CreateView):
+class CertificateCreateView(LoginRequiredMixin, DataMixin, SuccessMessageMixin, CreateView):
     """Выпуск сертификата. Бизнес-проверки выполняет CertificateForm (ПР11)."""
 
     model = Certificate
@@ -171,9 +175,14 @@ class CertificateCreateView(DataMixin, SuccessMessageMixin, CreateView):
     # success_url не задан: после сохранения CreateView переходит
     # по адресу Certificate.get_absolute_url() созданного объекта.
 
+    def form_valid(self, form):
+        # Владелец назначается на сервере и не приходит из формы.
+        form.instance.owner = self.request.user
+        return super().form_valid(form)
 
-class CertificateUpdateView(DataMixin, SuccessMessageMixin, UpdateView):
-    """Редактирование сертификата с сохранением проверок CertificateForm."""
+
+class CertificateUpdateView(LoginRequiredMixin, DataMixin, SuccessMessageMixin, UpdateView):
+    """Редактирование собственного сертификата (менеджер — любого)."""
 
     model = Certificate
     form_class = CertificateForm
@@ -183,10 +192,20 @@ class CertificateUpdateView(DataMixin, SuccessMessageMixin, UpdateView):
     title_page = "Редактирование сертификата"
     success_message = "Сертификат обновлён."
 
+    def get_queryset(self):
+        return Certificate.objects.available_to(self.request.user, "change_certificate")
 
+
+# login_required — внешний декоратор: анонимный пользователь сначала
+# перенаправляется на страницу входа, а GET-запрос к отзыву не выполняется.
+@login_required
 @require_POST
 def certificate_revoke(request, certificate_id):
-    certificate = get_object_or_404(Certificate, pk=certificate_id)
+    certificate = get_object_or_404(
+        Certificate.objects.available_to(request.user, "revoke_any_certificate"),
+        pk=certificate_id,
+        is_revoked=False,
+    )
     certificate.revoke()
     messages.success(request, "Сертификат отозван.")
     return redirect(certificate)

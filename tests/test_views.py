@@ -19,8 +19,6 @@ def client() -> Client:
     "/",
     "/domains/",
     "/domains/example-ru/",
-    "/certificates/",
-    "/certificates/1/",
     "/domains/unprotected/",
     "/domains/unprotected/?date=2026-10-25",
     "/certificates/expiring/",
@@ -41,8 +39,6 @@ def test_legacy_domain_url_redirects_to_slug(client):
 @pytest.mark.parametrize("url", [
     "/domains/999/",
     "/domains/no-such-domain/",
-    "/certificates/999/",
-    "/certificates/999/edit/",
 ])
 def test_missing_objects_return_404(client, url):
     with override_settings(DEBUG=False):
@@ -59,11 +55,17 @@ def test_domain_page_shows_owner_and_certificates(client):
     assert "CH-000004" in content
 
 
-def test_certificate_page_shows_linked_objects(client):
-    content = client.get("/certificates/1/").content.decode()
-    assert "CH-000001" in content
-    assert "example.ru" in content
-    assert "7701234567" in content
+@pytest.mark.parametrize("url", [
+    "/certificates/",
+    "/certificates/1/",
+    "/certificates/create/",
+    "/certificates/1/edit/",
+    "/users/profile/",
+])
+def test_private_pages_redirect_anonymous_to_login(client, url):
+    response = client.get(url)
+    assert response.status_code == 302
+    assert response["Location"] == f"/users/login/?next={url}"
 
 
 def test_custom_404_page(client):
@@ -74,7 +76,7 @@ def test_custom_404_page(client):
 
 
 def test_pages_use_base_template_and_static(client):
-    content = client.get("/certificates/").content.decode()
+    content = client.get("/domains/").content.decode()
     assert "/static/homepage/css/style.css" in content
     assert "/static/homepage/img/logo.png" in content
     assert "/static/homepage/js/main.js" in content

@@ -23,18 +23,22 @@ class CertificateAdmin(admin.ModelAdmin):
         "valid_from",
         "valid_to",
         "is_revoked",
+        "owner",
     )
     list_display_links = ("serial_number", "domain")
-    list_filter = ("cert_type", "is_revoked", "valid_from", "valid_to")
+    list_filter = ("cert_type", "is_revoked", "owner", "valid_from", "valid_to")
     search_fields = (
         "serial_number",
         "domain__name",
         "organization__name",
         "organization__inn",
+        "owner__username",
+        "owner__name",
     )
     ordering = ("valid_to", "serial_number")
     list_per_page = 25
-    list_select_related = ("domain", "organization")
+    list_select_related = ("domain", "organization", "owner")
+    autocomplete_fields = ("owner",)
     readonly_fields = ("organization", "created_at")
     actions = (revoke_certificates, restore_certificates)
 

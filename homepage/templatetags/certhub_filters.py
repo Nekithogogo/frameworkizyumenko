@@ -15,3 +15,16 @@ def ru_date(value):
         return date.fromisoformat(str(value)).strftime("%d.%m.%Y")
     except ValueError:
         return value
+
+
+@register.filter
+def available_for(certificate, user):
+    """Может ли пользователь открыть карточку сертификата.
+
+    Повторяет правило CertificateQuerySet.available_to(): владелец или
+    пользователь с разрешением view_certificate. Используется только для
+    отображения ссылок; доступ проверяют сами представления.
+    """
+    if not user.is_authenticated:
+        return False
+    return certificate.owner_id == user.pk or user.has_perm("certificates.view_certificate")

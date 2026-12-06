@@ -416,6 +416,69 @@ Bootstrap, собственный CSS, шапка с логотипом, нав�
 а меняет её состояние. Организации, домены и сертификаты также доступны в
 Django Admin с поиском, фильтрами и просмотром связанных объектов.
 
+## Пользователи и разграничение доступа (ПР14)
+
+### Пользовательская модель
+
+Приложение `users` содержит модель `users.User`, унаследованную от
+`AbstractUser` и дополненную полем `name` (имя для отображения). Модель
+подключена настройкой `AUTH_USER_MODEL = 'users.User'`;
+`REQUIRED_FIELDS = ['email', 'name']` используется командой
+`createsuperuser`. В Django Admin модель управляется через `UserAdmin`
+(дополнительные `fieldsets`/`add_fieldsets`, поиск, фильтр по группам и
+inline-список сертификатов пользователя).
+
+> При переходе на пользовательскую модель база `db.sqlite3` создаётся заново:
+> `python manage.py migrate` (исходные данные переносит миграция
+> `certificates.0002_import_legacy_data`), затем
+> `python manage.py createsuperuser`.
+
+### Страницы пользователя
+
+| URL | Представление | Назначение |
+|-----|---------------|------------|
+| `/users/register/` | `RegisterView` (CreateView + `CustomUserCreationForm`) | регистрация: логин, имя, e-mail, пароль дважды |
+| `/users/register-done/` | `RegisterDoneView` (TemplateView) | подтверждение регистрации |
+| `/users/login/` | `LoginView` + `LoginForm` (наследник `AuthenticationForm`) | вход |
+| `/users/logout/` | `LogoutView` (только POST с CSRF) | выход |
+| `/users/profile/` | `ProfileUpdateView` (LoginRequiredMixin + UpdateView) | имя и e-mail текущего пользователя; логин не редактируется |
+| `/users/password-change/` | `PasswordChangeView` | смена пароля |
+| `/users/password-reset/` | `PasswordResetView` и связанные представления | восстановление пароля по ссылке из письма |
+
+Формы регистрации и профиля проверяют уникальность e-mail методом
+`clean_email()`: адрес используется для восстановления пароля. Пароли
+проверяются валидаторами `AUTH_PASSWORD_VALIDATORS` и хранятся в виде хеша.
+
+Письма отправляет файловый почтовый бэкенд
+(`EMAIL_BACKEND = 'django.core.mail.backends.filebased.EmailBackend'`),
+каждое письмо сохраняется в каталог `sent_emails/` (исключён из Git).
+Ссылка восстановления содержит `uidb64` и одноразовый токен
+`default_token_generator`, который перестаёт действовать после смены пароля.
+
+### Владелец сертификата и права
+
+У сертификата есть владелец `Certificate.owner` (ответственный сотрудник).
+При выпуске через `CertificateCreateView.form_valid()` владельцем
+назначается `request.user`; из формы это поле не приходит. У записей,
+перенесённых из исходных JSON-файлов, владелец не назначен.
+
+| Действие | Аноним | Пользователь | Менеджер (группа «Менеджеры сертификатов») |
+|----------|--------|--------------|--------------------------------------------|
+| главная, домены, статистика, «требуют продления» | да | да | да |
+| список и карточка сертификатов | вход | только свои | все (`view_certificate`) |
+| выпуск сертификата | вход | да, владелец — он сам | да |
+| редактирование | вход | только свои | все (`change_certificate`) |
+| отзыв (POST) | вход | только свои | все (`revoke_any_certificate`) |
+
+Ограничение выполняется на сервере: `LoginRequiredMixin`/`login_required`
+требуют входа, а `CertificateQuerySet.available_to(user, permission)`
+ограничивает набор записей, поэтому чужой сертификат по прямому адресу
+возвращает 404. Собственное разрешение `revoke_any_certificate` объявлено в
+`Certificate.Meta.permissions`. Контекстный процессор
+`users.context_processors.navigation_context` передаёт во все шаблоны
+признак `is_manager`, навигация показывает имя пользователя, бейдж
+«Менеджер», ссылки профиля, смены пароля и кнопку выхода.
+
 ## Структура проекта
 
 ```text
@@ -434,9 +497,11 @@ cert_service/
 │   └── wsgi.py
 ├── templates/           — шаблоны уровня проекта
 │   ├── base.html
+│   ├── registration/    — шаблоны входа, регистрации, профиля и паролей
 │   └── includes/
 │       ├── navigation.html
-│       └── pagination.html
+│       ├── pagination.html
+│       └── form_fields.html
 ├── homepage/            — главная страница, обработчик 404, статика
 │   ├── static/homepage/
 │   │   ├── css/style.css
@@ -457,6 +522,13 @@ cert_service/
 │   │   └── includes/domain_card.html
 │   ├── urls.py
 │   └── views.py
+├── users/               — пользовательская модель, вход, регистрация, профиль
+│   ├── models.py        — User(AbstractUser)
+│   ├── forms.py         — LoginForm, CustomUserCreationForm, UserProfileForm
+│   ├── views.py         — RegisterView, RegisterDoneView, ProfileUpdateView
+│   ├── urls.py          — вход/выход, пароли, регистрация, профиль
+│   ├── admin.py         — UserAdmin с inline сертификатов
+│   └── context_processors.py — признак is_manager для навигации
 ├── certificates/        — страницы сертификатов
 │   ├── templates/certificates/
 │   │   ├── certificate_list.html
@@ -502,8 +574,8 @@ cert_service/
 `get_certificate_status()` осталась функцией модуля `models/certificates.py`.
 
 Отдельное Django-приложение для организаций не создавалось: организация
-отображается на страницах доменов и сертификатов, а пользователи системы
-появятся в теме аутентификации (встроенная модель `User` Django).
+отображается на страницах доменов и сертификатов. Пользователи системы —
+сотрудники, выпускающие сертификаты (приложение `users`).
 
 ## Требования
 
@@ -562,7 +634,6 @@ flake8 .
 
 ## План развития
 
-- аутентификация и разграничение прав пользователей;
 - разработка API;
 - контейнеризация приложения;
 - настройка CI/CD.

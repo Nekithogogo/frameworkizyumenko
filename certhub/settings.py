@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'homepage',
     'domains',
     'certificates',
+    'users',
 ]
 
 MIDDLEWARE = [
@@ -72,6 +73,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'homepage.context_processors.certhub_summary',
+                'users.context_processors.navigation_context',
             ],
         },
     },
@@ -141,3 +143,16 @@ DATA_DIR = BASE_DIR / 'data'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Пользовательская модель, используемая системой аутентификации Django.
+AUTH_USER_MODEL = 'users.User'
+
+# Страница входа и адреса перенаправления после входа и выхода.
+LOGIN_URL = 'users:login'
+LOGIN_REDIRECT_URL = 'homepage:index'
+LOGOUT_REDIRECT_URL = 'homepage:index'
+
+# Файловый почтовый бэкенд: письма сохраняются в каталог sent_emails/.
+EMAIL_BACKEND = 'django.core.mail.backends.filebased.EmailBackend'
+EMAIL_FILE_PATH = BASE_DIR / 'sent_emails'
+DEFAULT_FROM_EMAIL = 'certhub@example.com'
