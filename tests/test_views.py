@@ -18,7 +18,7 @@ def client() -> Client:
 @pytest.mark.parametrize("url", [
     "/",
     "/domains/",
-    "/domains/1/",
+    "/domains/example-ru/",
     "/certificates/",
     "/certificates/1/",
     "/domains/unprotected/",
@@ -32,18 +32,27 @@ def test_pages_open(client, url):
     assert client.get(url).status_code == 200
 
 
-@pytest.mark.parametrize("url, text", [
-    ("/domains/999/", "Домен не найден"),
-    ("/certificates/999/", "Сертификат не найден"),
+def test_legacy_domain_url_redirects_to_slug(client):
+    response = client.get("/domains/1/")
+    assert response.status_code == 301
+    assert response["Location"] == "/domains/example-ru/"
+
+
+@pytest.mark.parametrize("url", [
+    "/domains/999/",
+    "/domains/no-such-domain/",
+    "/certificates/999/",
+    "/certificates/999/edit/",
 ])
-def test_missing_objects_return_404(client, url, text):
-    response = client.get(url)
+def test_missing_objects_return_404(client, url):
+    with override_settings(DEBUG=False):
+        response = client.get(url)
     assert response.status_code == 404
-    assert text in response.content.decode()
+    assert "страница не найдена" in response.content.decode()
 
 
 def test_domain_page_shows_owner_and_certificates(client):
-    content = client.get("/domains/3/").content.decode()
+    content = client.get("/domains/3/", follow=True).content.decode()
     assert "api.techno.com" in content
     assert "АО «Техно»" in content
     assert "CH-000003" in content

@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 {% load certhub_filters %}
 
-{% block title %}
-    Сертификаты – CertHub
-{% endblock %}
-
 {% block content %}
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <h1 class="mb-0">Сертификаты</h1>
+        <div>
+            <h1 class="mb-0">{{ title }}</h1>
+            <p class="text-muted mb-0">{{ page_description }}</p>
+        </div>
         <div class="d-flex gap-2">
             <a href="{% url 'certificates:create' %}" class="btn btn-primary">Выпустить</a>
             <a href="{% url 'certificates:expiring' %}" class="btn btn-outline-warning">Требуют продления</a>
@@ -21,8 +20,9 @@
             <div class="col-md-3">{{ form.sort.label_tag }}{{ form.sort }}</div>
             <div class="col-md-1 d-grid"><button class="btn btn-primary">Найти</button></div>
         </div>
+        {% if error %}<div class="text-danger mt-2">{{ error }}</div>{% endif %}
     </form>
-    <p>Найдено сертификатов: {{ page_obj.paginator.count }}</p>
+    <p>Найдено сертификатов по выбранным условиям: {{ total_certificates }}</p>
     <div class="table-responsive">
         <table class="table table-hover align-middle bg-white">
             <thead>

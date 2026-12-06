@@ -1,76 +1,86 @@
 from datetime import date
 
-from django.core.paginator import Paginator
-from django.http import Http404
 from django.shortcuts import get_object_or_404, render
+from django.views.generic import DetailView, ListView, RedirectView
+
+from certhub.utils import DataMixin
 
 from .forms import DomainFilterForm, UnprotectedDomainForm
 from .models import Domain
 
+SORT_FIELDS = {
+    "name": "name",
+    "-name": "-name",
+    "organization": "organization__name",
+}
+PROTECTION_FILTERS = {
+    "protected": {"protected_until__isnull": False},
+    "unprotected": {"protected_until__isnull": True},
+}
 
-def domains(request):
-    form = DomainFilterForm(request.GET or None)
-    queryset = Domain.objects.with_certificate_state().order_by("name")
-    if form.is_valid():
-        data = form.cleaned_data
+
+class DomainListView(DataMixin, ListView):
+    """Каталог доменов с поиском, фильтрами и постраничным выводом."""
+
+    model = Domain
+    template_name = "domains/domain_list.html"
+    context_object_name = "domains"
+    title_page = "Домены"
+    extra_context = {
+        "page_description": "Домены организаций и состояние их защиты",
+    }
+
+    def get_queryset(self):
+        self.filter_form = DomainFilterForm(self.request.GET or None)
+        queryset = Domain.objects.with_certificate_state()
+        if not self.filter_form.is_valid():
+            return queryset.order_by("name")
+        data = self.filter_form.cleaned_data
         queryset = queryset.search(data["query"])
         if data["organization"]:
             queryset = queryset.filter(organization=data["organization"])
-        if data["protection"] == "protected":
-            queryset = queryset.filter(protected_until__isnull=False)
-        elif data["protection"] == "unprotected":
-            queryset = queryset.filter(protected_until__isnull=True)
-        ordering = {
-            "name": "name",
-            "-name": "-name",
-            "organization": "organization__name",
-        }.get(data["sort"], "name")
-        queryset = queryset.order_by(ordering)
-    page_obj = Paginator(queryset, 5).get_page(request.GET.get("page"))
-    context = {
-        "form": form,
-        "domains": page_obj,
-        "page_obj": page_obj,
-        "query_string": request.GET.copy(),
-    }
-    context["query_string"].pop("page", None)
-    context["query_string"] = context["query_string"].urlencode()
-    return render(request, "domains/domain_list.html", context)
+        queryset = queryset.filter(**PROTECTION_FILTERS.get(data["protection"], {}))
+        return queryset.order_by(SORT_FIELDS.get(data["sort"], "name"), "id")
 
-
-def domain_detail(request, slug):
-    try:
-        domain = get_object_or_404(
-            Domain.objects.with_certificate_state().prefetch_related("certificates"),
-            slug=slug,
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(
+            context,
+            form=self.filter_form,
+            total_domains=self.object_list.count(),
         )
-    except Http404:
-        return render(
-            request,
-            "domains/domain_detail.html",
-            {"domain": None},
-            status=404,
-        )
-    context = {
-        "domain": domain,
-        "certificates": domain.certificates.select_related(
-            "organization"
-        ).order_by("-valid_to"),
-    }
-    return render(request, "domains/domain_detail.html", context)
 
 
-def legacy_domain_detail(request, domain_id):
-    try:
-        domain = get_object_or_404(Domain, pk=domain_id)
-    except Http404:
-        return render(
-            request,
-            "domains/domain_detail.html",
-            {"domain": None},
-            status=404,
+class DomainDetailView(DataMixin, DetailView):
+    """Карточка домена: объект ищется по slug из адреса страницы."""
+
+    model = Domain
+    template_name = "domains/domain_detail.html"
+    context_object_name = "domain"
+    slug_field = "slug"
+    slug_url_kwarg = "slug"
+
+    def get_queryset(self):
+        return Domain.objects.with_certificate_state()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(
+            context,
+            title=f"Домен {self.object.name}",
+            certificates=self.object.certificates.select_related(
+                "organization"
+            ).order_by("-valid_to"),
         )
-    return domain_detail(request, domain.slug)
+
+
+class LegacyDomainRedirectView(RedirectView):
+    """Старые адреса /domains/<id>/ перенаправляются на адрес со slug."""
+
+    permanent = True
+
+    def get_redirect_url(self, *args, **kwargs):
+        return get_object_or_404(Domain, pk=kwargs["domain_id"]).get_absolute_url()
 
 
 def unprotected_domains(request):

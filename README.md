@@ -277,29 +277,54 @@ sqlite3 data/certhub.sqlite
 
 ## Веб-интерфейс
 
-| URL | View-функция | Страница |
-|-----|--------------|----------|
-| `/` | `homepage.views.index()` | главная: сводка по статусам, сертификаты для продления |
-| `/domains/` | `domains.views.domains()` | список доменов со статусом текущего сертификата |
-| `/domains/<slug:slug>/` | `domains.views.domain_detail()` | домен, владелец, защита на сегодня, история сертификатов |
+| URL | Представление | Страница |
+|-----|---------------|----------|
+| `/` | `homepage.views.HomePageView` (TemplateView) | главная: сводка по статусам, сертификаты для продления |
+| `/domains/` | `domains.views.DomainListView` (ListView) | список доменов со статусом текущего сертификата |
+| `/domains/<slug:slug>/` | `domains.views.DomainDetailView` (DetailView по slug) | домен, владелец, защита на сегодня, история сертификатов |
+| `/domains/<int:domain_id>/` | `domains.views.LegacyDomainRedirectView` (RedirectView) | постоянное перенаправление со старого адреса на адрес со slug |
 | `/domains/unprotected/?date=` | `domains.views.unprotected_domains()` | поиск доменов без действующего сертификата на дату |
-| `/certificates/` | `certificates.views.certificates()` | таблица сертификатов по дате окончания |
-| `/certificates/create/` | `certificates.views.certificate_create()` | выпуск сертификата через ModelForm |
-| `/certificates/<int:certificate_id>/` | `certificates.views.certificate_detail()` | сертификат: тип, домен, организация, срок, статус |
-| `/certificates/<int:certificate_id>/edit/` | `certificates.views.certificate_edit()` | редактирование сертификата |
+| `/certificates/` | `certificates.views.CertificateListView` (ListView) | таблица сертификатов с фильтрами и пагинацией |
+| `/certificates/create/` | `certificates.views.CertificateCreateView` (CreateView) | выпуск сертификата через ModelForm |
+| `/certificates/<int:certificate_id>/` | `certificates.views.CertificateDetailView` (DetailView) | сертификат: тип, домен, организация, срок, статус |
+| `/certificates/<int:certificate_id>/edit/` | `certificates.views.CertificateUpdateView` (UpdateView) | редактирование сертификата |
 | `/certificates/<int:certificate_id>/revoke/` | `certificates.views.certificate_revoke()` | отзыв сертификата POST-запросом |
 | `/certificates/expiring/?days=` | `certificates.views.expiring_certificates()` | сертификаты, истекающие в ближайшие N дней |
 | `/certificates/statistics/` | `certificates.views.statistics()` | статистика по статусам, типам и организациям |
 
 Если домен или сертификат с указанным идентификатором не найден,
-страница возвращает код 404. Для адресов без маршрута подключен
+DetailView/UpdateView возвращают код 404. Для таких ответов подключен
 собственный обработчик `handler404` (`homepage.views.page_not_found()`),
 он показывается при `DEBUG = False`.
 
-Путь данных страницы: база SQLite → Django ORM/QuerySet → view-функция →
+Путь данных страницы: база SQLite → Django ORM/QuerySet → представление →
 контекст → шаблон Django. Представления не формируют HTML и SQL в Python.
-Отсутствующие объекты обрабатываются через `get_object_or_404()`, формы
-проверяются методом `is_valid()`, а значения используются из `cleaned_data`.
+Формы проверяются методом `is_valid()`, а значения используются из
+`cleaned_data`.
+
+### Классовые представления и примесь DataMixin (ПР13)
+
+Основные страницы переведены на представления на основе классов:
+`TemplateView`, `ListView`, `DetailView`, `CreateView`, `UpdateView` и
+`RedirectView`. Выборка и фильтрация настраиваются в `get_queryset()`,
+дополнительные данные — в `get_context_data()` и `extra_context`
+(описание страницы, общее количество найденных записей с учётом фильтров).
+Бизнес-проверки выпуска и редактирования по-прежнему выполняет
+`CertificateForm`, сообщения об успехе выводит `SuccessMessageMixin`.
+
+Постраничный вывод выполняет `ListView` (`paginate_by = 5`, `allow_empty`
+по умолчанию `True`: при пустой выборке показывается сообщение, а не 404).
+Общий шаблон `templates/includes/pagination.html` строит ссылки тегом
+`{% querystring page=... %}`, поэтому фильтры и сортировка сохраняются при
+переходе между страницами.
+
+Повторяющиеся операции вынесены в примесь `certhub/utils.py::DataMixin`:
+заголовок страницы (`title_page` → переменная `title`), количество записей
+на странице и метод `get_mixin_context()` для динамических заголовков
+(«Сертификат CH-000001», «Домен example.ru»). Базовый шаблон формирует
+заголовок вкладки как «<title> – CertHub». Примесь копирует `extra_context`
+в экземпляр представления, чтобы заголовок одной страницы не попадал в
+общий атрибут класса и не «перетекал» на другие страницы.
 
 ## Шаблоны Django
 
@@ -308,14 +333,16 @@ sqlite3 data/certhub.sqlite
 `templates/base.html` — общий каркас всех страниц: HTML-документ,
 Bootstrap, собственный CSS, шапка с логотипом, навигация, подвал
 и подключение JavaScript. Дочерние шаблоны наследуют его
-(`{% extends "base.html" %}`) и переопределяют блоки
-`{% block title %}` и `{% block content %}`.
+(`{% extends "base.html" %}`) и переопределяют блок `{% block content %}`.
+Заголовок вкладки берётся из переменной `title` (её передаёт `DataMixin`);
+страницы на функциях-представлениях переопределяют `{% block title %}`.
 
 ### Включаемые шаблоны
 
 | Шаблон | Что отображает | Где подключается |
 |--------|----------------|------------------|
 | `templates/includes/navigation.html` | навигация, активный раздел подсвечивается | `base.html` |
+| `templates/includes/pagination.html` | постраничная навигация с сохранением GET-параметров | списки доменов и сертификатов |
 | `domains/includes/domain_card.html` | карточка домена: владелец, зона, защита | список доменов, страница домена |
 | `certificates/includes/certificate_status.html` | бейдж статуса сертификата | списки и страницы доменов и сертификатов |
 
@@ -324,14 +351,13 @@ Bootstrap, собственный CSS, шапка с логотипом, нав�
 
 ### Контекст, циклы и условия
 
-Представления передают данные словарем контекста, например
-`{"domain_rows": [...]}` для списка доменов или `{"certificate": ...,
-"row": ...}` для страницы сертификата. Списки выводятся циклом
-`{% for %}` с веткой `{% empty %}` для пустой коллекции. Условия `{% if %}`
-выбирают цвет статуса (действует / скоро истекает / истек / отозван /
-еще не действует), показывают «нет сертификата», «домен не защищен»
-и сообщение «не найден» на страницах деталей (в этом случае ответ
-имеет код 404).
+Представления передают данные контекстом: `ListView` — список текущей
+страницы (`certificates`, `domains`), `page_obj`, `paginator`,
+`is_paginated`; `DetailView` — объект (`certificate`, `domain`). Списки
+выводятся циклом `{% for %}` с веткой `{% empty %}` для пустой коллекции.
+Условия `{% if %}` выбирают цвет статуса (действует / скоро истекает /
+истек / отозван / еще не действует), показывают «нет сертификата» и
+«домен не защищен».
 
 ### Именованные URL и пространства имен
 
@@ -403,12 +429,14 @@ cert_service/
 ├── certhub/             — пакет настроек Django-проекта
 │   ├── settings.py
 │   ├── urls.py          — маршруты верхнего уровня, handler404
+│   ├── utils.py         — примесь DataMixin для классовых представлений
 │   ├── asgi.py
 │   └── wsgi.py
 ├── templates/           — шаблоны уровня проекта
 │   ├── base.html
 │   └── includes/
-│       └── navigation.html
+│       ├── navigation.html
+│       └── pagination.html
 ├── homepage/            — главная страница, обработчик 404, статика
 │   ├── static/homepage/
 │   │   ├── css/style.css
@@ -526,7 +554,7 @@ SQL-запросов, совпадение статусов в SQL и в кла�
 ## Проверка качества кода
 
 ```
-flake8 . --extend-exclude=venv
+flake8 .
 ```
 
 Перед защитой также полезно выполнить `python manage.py check` и

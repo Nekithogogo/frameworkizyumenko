@@ -1,18 +1,31 @@
 from datetime import date, timedelta
 
 from django.contrib import messages
-from django.core.paginator import Paginator
+from django.contrib.messages.views import SuccessMessageMixin
 from django.db.models import Count, Max, Min, Q
-from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
+from certhub.utils import DataMixin
 from domains.models import Organization
 
 from .forms import CertificateFilterForm, CertificateForm
 from .models import Certificate
 
 MAX_VALIDITY_DAYS = 398
+STATUS_FILTERS = {
+    "active": lambda queryset: queryset.active(),
+    "expiring": lambda queryset: queryset.expiring(30),
+    "expired": lambda queryset: queryset.expired(),
+    "revoked": lambda queryset: queryset.revoked(),
+}
+SORT_FIELDS = {
+    "valid_to": "valid_to",
+    "-valid_to": "-valid_to",
+    "serial_number": "serial_number",
+    "domain__name": "domain__name",
+}
 
 
 def get_int_param(request, name, default, min_value, max_value):
@@ -24,59 +37,64 @@ def get_int_param(request, name, default, min_value, max_value):
     return min(max(value, min_value), max_value)
 
 
-def certificates(request):
-    form = CertificateFilterForm(request.GET or None)
-    queryset = Certificate.objects.with_related()
-    if form.is_valid():
-        data = form.cleaned_data
+class CertificateListView(DataMixin, ListView):
+    """Список сертификатов с поиском, фильтрацией, сортировкой и пагинацией."""
+
+    model = Certificate
+    template_name = "certificates/certificate_list.html"
+    context_object_name = "certificates"
+    title_page = "Сертификаты"
+    extra_context = {
+        "page_description": "Поиск, фильтрация и сортировка SSL-сертификатов",
+    }
+
+    def get_queryset(self):
+        # Форма проверяется один раз, результат используется и в контексте.
+        self.filter_form = CertificateFilterForm(self.request.GET or None)
+        self.filter_valid = self.filter_form.is_bound and self.filter_form.is_valid()
+        queryset = Certificate.objects.with_related()
+        if not self.filter_valid:
+            return queryset
+        data = self.filter_form.cleaned_data
         queryset = queryset.search(data["query"])
         if data["cert_type"]:
             queryset = queryset.filter(cert_type=data["cert_type"])
-        status = data["status"]
-        if status == "active":
-            queryset = queryset.active()
-        elif status == "expiring":
-            queryset = queryset.expiring(30)
-        elif status == "expired":
-            queryset = queryset.expired()
-        elif status == "revoked":
-            queryset = queryset.revoked()
-        ordering = {
-            "valid_to": "valid_to",
-            "-valid_to": "-valid_to",
-            "serial_number": "serial_number",
-            "domain__name": "domain__name",
-        }.get(data["sort"], "valid_to")
-        queryset = queryset.order_by(ordering)
-    page_obj = Paginator(queryset, 5).get_page(request.GET.get("page"))
-    query_string = request.GET.copy()
-    query_string.pop("page", None)
-    context = {
-        "form": form,
-        "certificates": page_obj,
-        "page_obj": page_obj,
-        "query_string": query_string.urlencode(),
-    }
-    return render(request, "certificates/certificate_list.html", context)
+        if data["status"] in STATUS_FILTERS:
+            queryset = STATUS_FILTERS[data["status"]](queryset)
+        # Дополнительная сортировка по id обеспечивает стабильный порядок страниц.
+        return queryset.order_by(SORT_FIELDS.get(data["sort"], "valid_to"), "id")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(
+            context,
+            form=self.filter_form,
+            total_certificates=self.object_list.count(),
+            error=(
+                "Проверьте введённые значения фильтров."
+                if self.filter_form.is_bound and not self.filter_valid else None
+            ),
+        )
 
 
-def certificate_detail(request, certificate_id):
-    try:
-        certificate = get_object_or_404(
-            Certificate.objects.with_related(), pk=certificate_id
+class CertificateDetailView(DataMixin, DetailView):
+    """Карточка сертификата со связанными доменом и организацией."""
+
+    model = Certificate
+    template_name = "certificates/certificate_detail.html"
+    context_object_name = "certificate"
+    pk_url_kwarg = "certificate_id"
+
+    def get_queryset(self):
+        return Certificate.objects.with_related()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(
+            context,
+            title=f"Сертификат {self.object.serial_number}",
+            cert_type_title=self.object.get_cert_type_display(),
         )
-    except Http404:
-        return render(
-            request,
-            "certificates/certificate_detail.html",
-            {"certificate": None},
-            status=404,
-        )
-    context = {
-        "certificate": certificate,
-        "cert_type_title": certificate.get_cert_type_display(),
-    }
-    return render(request, "certificates/certificate_detail.html", context)
 
 
 def expiring_certificates(request):
@@ -142,31 +160,28 @@ def statistics(request):
     return render(request, "certificates/statistics.html", context)
 
 
-def certificate_create(request):
-    form = CertificateForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        certificate = form.save()
-        messages.success(request, "Сертификат успешно выпущен.")
-        return redirect(certificate)
-    return render(
-        request,
-        "certificates/certificate_form.html",
-        {"form": form, "form_title": "Выпуск сертификата"},
-    )
+class CertificateCreateView(DataMixin, SuccessMessageMixin, CreateView):
+    """Выпуск сертификата. Бизнес-проверки выполняет CertificateForm (ПР11)."""
+
+    model = Certificate
+    form_class = CertificateForm
+    template_name = "certificates/certificate_form.html"
+    title_page = "Выпуск сертификата"
+    success_message = "Сертификат успешно выпущен."
+    # success_url не задан: после сохранения CreateView переходит
+    # по адресу Certificate.get_absolute_url() созданного объекта.
 
 
-def certificate_edit(request, certificate_id):
-    certificate = get_object_or_404(Certificate, pk=certificate_id)
-    form = CertificateForm(request.POST or None, instance=certificate)
-    if request.method == "POST" and form.is_valid():
-        certificate = form.save()
-        messages.success(request, "Сертификат обновлён.")
-        return redirect(certificate)
-    return render(
-        request,
-        "certificates/certificate_form.html",
-        {"form": form, "form_title": "Редактирование сертификата", "certificate": certificate},
-    )
+class CertificateUpdateView(DataMixin, SuccessMessageMixin, UpdateView):
+    """Редактирование сертификата с сохранением проверок CertificateForm."""
+
+    model = Certificate
+    form_class = CertificateForm
+    template_name = "certificates/certificate_form.html"
+    context_object_name = "certificate"
+    pk_url_kwarg = "certificate_id"
+    title_page = "Редактирование сертификата"
+    success_message = "Сертификат обновлён."
 
 
 @require_POST
