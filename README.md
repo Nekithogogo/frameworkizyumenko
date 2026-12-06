@@ -558,15 +558,18 @@ cert_service/
 │   ├── domains.json
 │   ├── certificates.json
 │   └── certhub.sqlite   — база данных SQLite
-└── tests/
+├── conftest.py          — общие фикстуры pytest-django
+├── pytest.ini           — настройки pytest
+├── homepage/tests/, domains/tests/, certificates/tests/, users/tests/
+│                        — тесты Django-приложений (см. «Запуск тестов»)
+└── tests/               — тесты консольной версии и слоя SQLite (ПР1–ПР7)
     ├── conftest.py      — временная база SQLite для тестов
     ├── test_organizations.py
     ├── test_domains.py
     ├── test_validity.py
     ├── test_certificates.py
     ├── test_storage.py
-    ├── test_database.py — схема, импорт, SQL-запросы
-    └── test_views.py    — проверка страниц и кодов ответа
+    └── test_database.py — схема, импорт, SQL-запросы
 ```
 
 Функции из ПР1 сохранены: `is_valid_term()`, `get_expiry_date()` и
@@ -582,7 +585,7 @@ cert_service/
 - Python 3.11+;
 - Django 5.2;
 - Django Debug Toolbar 6;
-- pytest;
+- pytest и pytest-django;
 - flake8.
 
 Установка зависимостей:
@@ -608,20 +611,54 @@ python manage.py runserver
 python main.py
 ```
 
-## Запуск тестов
+## Запуск тестов (ПР15)
+
+Автоматизированные тесты используют **pytest** и плагин **pytest-django**.
+Настройки находятся в `pytest.ini`:
+
+```ini
+[pytest]
+DJANGO_SETTINGS_MODULE = certhub.settings
+python_files = test_*.py
+testpaths = .
+pythonpath = .
+addopts = -v
+norecursedirs = venv .venv .git __pycache__ docs tmp data sql templates media sent_emails
+```
+
+Тесты Django-приложения лежат в каталогах `tests/` каждого приложения,
+общие фикстуры — в корневом `conftest.py`:
+
+| Каталог | Файлы | Что проверяется |
+|---------|-------|-----------------|
+| `homepage/tests/` | `test_views.py` | главная страница, базовый шаблон, навигация, handler404, примесь `DataMixin` |
+| `domains/tests/` | `test_models.py`, `test_forms.py`, `test_views.py`, `test_urls.py` | slug, `DomainQuerySet`, фильтры, карточка по slug, перенаправление, поиск незащищённых доменов |
+| `certificates/tests/` | `test_models.py`, `test_managers.py`, `test_forms.py`, `test_views.py`, `test_urls.py`, `test_access.py` | статусы и ограничения модели, методы `CertificateQuerySet`, бизнес-правила `CertificateForm`, CBV и пагинация, разграничение доступа |
+| `users/tests/` | `test_models.py`, `test_forms.py`, `test_views.py`, `test_urls.py` | пользовательская модель и хеширование паролей, регистрация, вход/выход, профиль, смена и восстановление пароля |
+| `tests/` | `test_*.py` | консольная версия и слой SQLite ПР1–ПР7 (временная копия базы) |
+
+Фикстуры `conftest.py`: `user`, `another_user`, `manager` (группа
+«Менеджеры сертификатов»), `organization`, `domain`, `another_domain`,
+`certificate`, `revoked_certificate`, `expired_certificate`,
+`another_certificate`, `certificate_factory`, `certificate_data`,
+`authenticated_client`, `another_client`, `manager_client`, `password`.
+pytest-django создаёт отдельную тестовую базу данных (в неё также
+переносятся исходные данные миграцией `0002`), поэтому рабочая
+`db.sqlite3` при запуске тестов не используется и не изменяется. Для
+ускорения тестов автоматическая фикстура подключает быстрый хешер паролей.
+
+Основные команды:
 
 ```
-pytest -v
+pytest                                   # весь набор (подробный вывод из addopts)
+pytest --collect-only -q                 # какие тесты обнаружены
+pytest users/tests/                      # тесты одного приложения
+pytest certificates/tests/test_forms.py  # один модуль
+pytest certificates/tests/test_access.py::test_cannot_revoke_another_users_certificate
+pytest -k "another_users"                # отбор по имени
+pytest --lf                              # повторить упавшие в прошлый раз
+pytest -x --tb=short                     # остановиться на первой ошибке
 ```
-
-Тесты проверяют создание объектов и их атрибуты, методы классов,
-взаимодействие объектов, правила выпуска сертификатов, загрузку/сохранение JSON,
-страницы Django-приложения и коды ответов 200/404, модели, QuerySet, формы,
-валидацию, POST-сценарий отзыва и административную панель, а также слой SQLite:
-создание таблиц и внешних ключей, импорт из JSON, выполнение всех
-SQL-запросов, совпадение статусов в SQL и в классе `Certificate`,
-передачу значений параметрами. Тесты работают с временной копией базы
-и не изменяют `data/certhub.sqlite`.
 
 ## Проверка качества кода
 
